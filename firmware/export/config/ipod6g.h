@@ -274,6 +274,8 @@
 #ifndef LOGF_SERIAL
 #define IPOD_ACCESSORY_PROTOCOL
 #define TARGET_EXTRA_THREADS 1
+/* Dock serial drives an FSC-BT1035 instead of serial iAP accessories. */
+#define HAVE_BT1035
 #endif
 #endif
 

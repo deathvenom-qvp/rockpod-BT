@@ -185,6 +185,9 @@ gui/usb_screen.c
 #ifdef IPOD_ACCESSORY_PROTOCOL
 gui/iap_screen.c
 #endif
+#ifdef HAVE_BT1035
+bt1035.c
+#endif
 #ifdef HAVE_TAGCACHE
 tagcache.c
 #endif

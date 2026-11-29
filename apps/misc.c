@@ -76,6 +76,10 @@
 #include "iap_screen.h"
 #endif
 
+#ifdef HAVE_BT1035
+#include "bt1035.h"
+#endif
+
 #if (CONFIG_STORAGE & STORAGE_MMC)
 #include "ata_mmc.h"
 #endif
@@ -688,6 +692,12 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             break;
 #endif
 
+#ifdef HAVE_BT1035
+        case SYS_BT_RX:
+            bt_poll();
+            break;
+#endif
+
         case SYS_POWEROFF:
         case SYS_REBOOT:
         {
@@ -892,6 +902,9 @@ void setvol(void)
         volume = global_settings.volume_limit;
 
     sound_set_volume(volume);
+#ifdef HAVE_BT1035
+    bt_set_volume(volume);
+#endif
     global_status.last_volume_change = current_tick;
     status_save(false);
 }
