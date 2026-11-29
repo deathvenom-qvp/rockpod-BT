@@ -36,6 +36,10 @@ int sound_default(int setting);
 sound_set_type* sound_get_fn(int setting);
 
 void sound_set_volume(int value);
+#ifdef HAVE_BT1035
+/* Line out at the volume (capped at 0 dB) or held at 0 dB. */
+void sound_set_lineout_follows_volume(bool follow);
+#endif
 void sound_set_balance(int value);
 void sound_set_bass(int value);
 void sound_set_treble(int value);

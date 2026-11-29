@@ -33,7 +33,7 @@
 #include "bt1035.h"
 
 /* Command and event names are from Feasycom's BT1035 programming guide;
- * AT+ABSVOL is from their QCC transmitter command set. */
+ * AT+ABSVOL, AT+MICGAIN=+/- and +CTVOLUP/DN are from their QCC command set. */
 
 #define BT_MAX_DEVS 8
 
@@ -54,7 +54,13 @@ static struct
     int a2dp;
     int avrcp;
     int codec;
+    int micgain;
     int absvol;
+    bool absvol_wait;   /* the next OK or ERROR answers the AT+ABSVOL probe */
+    bool absvol_ok;     /* the module took AT+ABSVOL on this link */
+    bool absvol_bad;    /* it refused, so the line out carries the volume */
+    int pending;        /* commands still owed an OK or ERROR */
+    long sent_tick;
     int ndevs;
     struct bt_dev devs[BT_MAX_DEVS];
 } bt;
@@ -79,6 +85,20 @@ void bt_getc(unsigned char c)
     }
 }
 
+/* A reply more than a second late is lost, and so is an unanswered probe. */
+static void bt_expire(void)
+{
+    if (bt.pending && TIME_AFTER(current_tick, bt.sent_tick + HZ))
+    {
+        bt.pending = 0;
+        if (bt.absvol_wait)
+        {
+            bt.absvol_wait = false;
+            bt.absvol_bad = true;
+        }
+    }
+}
+
 static bool bt_cmd(const char *fmt, ...)
 {
     char buf[48];
@@ -86,13 +106,20 @@ static bool bt_cmd(const char *fmt, ...)
 
     /* The module is powered from the accessory supply on pad 18. */
     if (!global_settings.accessory_supply)
+    {
+        bt.pending = 0;
+        bt.absvol_wait = false;
         return false;
+    }
+    bt_expire();
 
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     serial_tx((const unsigned char *)buf);
     serial_tx((const unsigned char *)"\n");
+    bt.pending++;
+    bt.sent_tick = current_tick;
     return true;
 }
 
@@ -117,7 +144,18 @@ static void bt_add_dev(const char *mac, const char *name, int len, int rssi)
 {
     struct bt_dev *d;
 
-    if (!mac || bt.ndevs >= BT_MAX_DEVS)
+    if (!mac)
+        return;
+    /* An inquiry can report the same device more than once. */
+    for (int i = 0; i < bt.ndevs; i++)
+    {
+        if (!strncmp(bt.devs[i].mac, mac, sizeof(bt.devs[i].mac) - 1))
+        {
+            bt.devs[i].rssi = rssi;
+            return;
+        }
+    }
+    if (bt.ndevs >= BT_MAX_DEVS)
         return;
     if (len < 0 || len >= (int)sizeof(d->name))
         len = sizeof(d->name) - 1;
@@ -138,15 +176,28 @@ static void bt_parse(const char *line)
     else if ((p = bt_arg(line, "+NAME=")))
         strlcpy(bt.name, p, sizeof(bt.name));
     else if ((p = bt_arg(line, "+A2DPSTAT=")))
-        bt.a2dp = atoi(p);
+    {
+        int state = atoi(p);
+        /* The module defaults to USB input, so select line-in on connect. */
+        if (state == 3 && bt.a2dp < 3)
+            bt_cmd("AT+AUXCFG=1");
+        bt.a2dp = state;
+    }
     else if ((p = bt_arg(line, "+A2DPENC=")))
         bt.codec = atoi(p);
     else if ((p = bt_arg(line, "+AVRCPSTAT=")))
     {
+        /* Every AVRCP report starts AT+ABSVOL over, from the line out. */
         bt.avrcp = atoi(p);
-        if (bt.avrcp == 3)
-            setvol(); /* push the click wheel volume to the headphones */
+        bt.absvol_wait = bt.absvol_ok = bt.absvol_bad = false;
+        setvol();
     }
+    else if ((p = bt_arg(line, "+MICGAIN=")))
+        bt.micgain = atoi(p);
+    else if (!strcmp(line, "+CTVOLUP"))
+        adjust_volume(1);
+    else if (!strcmp(line, "+CTVOLDN"))
+        adjust_volume(-1);
     else if ((p = bt_arg(line, "+A2DPDEV=")))
     {
         q = bt_skip(p, 1);
@@ -170,7 +221,21 @@ static void bt_parse(const char *line)
         bt_add_dev(mac, name ? name : "", name ? (int)strlen(name) : 0, 0);
     }
     else if (!strcmp(line, "OK") || !strcmp(line, "ERROR"))
+    {
         strlcpy(bt.result, line, sizeof(bt.result));
+        if (bt.pending)
+            bt.pending--;
+        if (bt.absvol_wait)
+        {
+            bt.absvol_wait = false;
+            bt.absvol_ok = line[0] == 'O';
+            bt.absvol_bad = !bt.absvol_ok;
+            sound_set_lineout_follows_volume(!bt.absvol_ok);
+        }
+        else if (!bt.pending && bt.avrcp == 3 && !bt.absvol_ok &&
+                 !bt.absvol_bad)
+            setvol(); /* the module is idle now, so probe AT+ABSVOL */
+    }
 }
 
 void bt_poll(void)
@@ -200,8 +265,16 @@ void bt_set_volume(int volume)
     const int max = sound_max(SOUND_VOLUME);
 
     bt.absvol = (volume - min) * 127 / (max - min);
-    if (bt.avrcp == 3)
-        bt_cmd("AT+ABSVOL=%d", bt.absvol);
+    bt_expire();
+    if (bt.avrcp == 3 && !bt.absvol_bad)
+    {
+        /* Probe only when no other reply is due, so OK/ERROR is its own. */
+        bool probe = !bt.absvol_ok && !bt.pending;
+        if ((bt.absvol_ok || probe) && bt_cmd("AT+ABSVOL=%d", bt.absvol))
+            bt.absvol_wait = probe;
+    }
+    /* Until the module answers OK, the line out keeps carrying the volume. */
+    sound_set_lineout_follows_volume(!bt.absvol_ok);
 }
 
 /* Debug screen: read the module's state and drive it by hand. */
@@ -223,7 +296,7 @@ static void bt_cmd_wait(const char *cmd)
 static const char * const bt_info_cmds[] =
 {
     "AT+VER", "AT+ADDR", "AT+NAME", "AT+A2DPSTAT", "AT+AVRCPSTAT",
-    "AT+A2DPENC",
+    "AT+A2DPENC", "AT+MICGAIN",
 };
 
 static const struct
@@ -233,14 +306,16 @@ static const struct
     bool lists_devs;
 } bt_actions[] =
 {
-    { "Refresh info",   NULL,          false },
-    { "Scan",           "AT+SCAN=1",   true  },
-    { "Paired devices", "AT+PLIST",    true  },
-    { "Reconnect last", "AT+A2DPCONN", false },
-    { "Disconnect",     "AT+DSCA",     false },
-    { "Forget all",     "AT+PLIST=0",  false },
-    { "Input: line-in", "AT+AUXCFG=1", false },
-    { "Reboot module",  "AT+REBOOT",   false },
+    { "Refresh info",   NULL,           false },
+    { "Scan",           "AT+SCAN=1",    true  },
+    { "Paired devices", "AT+PLIST",     true  },
+    { "Reconnect last", "AT+A2DPCONN",  false },
+    { "Disconnect",     "AT+DSCA",      false },
+    { "Forget all",     "AT+PLIST=0",   false },
+    { "Input: line-in", "AT+AUXCFG=1",  false },
+    { "Line-in gain +", "AT+MICGAIN=+", false },
+    { "Line-in gain -", "AT+MICGAIN=-", false },
+    { "Reboot module",  "AT+REBOOT",    false },
 };
 
 static const char *bt_state(int s)
@@ -305,8 +380,13 @@ static int bt_dbg_cb(int action, struct gui_synclist *lists)
     simplelist_addline("A2DP: %s  AVRCP: %s", bt_state(bt.a2dp),
                        bt_state(bt.avrcp));
     simplelist_addline("Peer: %s", bt.peer);
-    simplelist_addline("Codec: %s  Vol: %d/127", bt_codec(bt.codec),
-                       bt.absvol);
+    simplelist_addline("Codec: %s  Line-in gain: %d/15", bt_codec(bt.codec),
+                       bt.micgain);
+    if (bt.absvol_ok)
+        simplelist_addline("Volume: headphones %d/127", bt.absvol);
+    else
+        simplelist_addline("Volume: line out%s", bt.absvol_bad ?
+                           " (ABSVOL refused)" : "");
     simplelist_addline("Last reply: %s", bt.result);
 
     first_action = simplelist_get_line_count();

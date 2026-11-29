@@ -21,9 +21,10 @@
 #include <stdbool.h>
 
 /* Feasycom FSC-BT1035 A2DP source on the dock UART, 115200 8N1. */
+void bt_serial_power(bool on);  /* dock UART follows accessory power */
 void bt_getc(unsigned char c);  /* serial RX interrupt */
 void bt_poll(void);             /* parse received lines, thread context */
-void bt_set_volume(int volume); /* Rockbox volume to AT+ABSVOL */
+void bt_set_volume(int volume); /* AT+ABSVOL, or volume on the line out */
 bool dbg_bt1035(void);
 
 #endif /* __BT1035_H__ */

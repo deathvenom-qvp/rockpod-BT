@@ -60,6 +60,8 @@ static volatile bool acc_plugged;
 #ifdef HAVE_BT1035
 #include "bt1035.h"
 
+static bool port_on;
+
 static void bt_rx_isr(int len, char *data, char *err, uint32_t abr_cnt)
 {
     (void)abr_cnt;
@@ -106,6 +108,8 @@ int tx_rdy(void)
 
     restore_irq(oldlevel);
     return ready ? 1 : 0;
+#elif defined(HAVE_BT1035)
+    return (!port_on || uartc_port_tx_ready(&ser_port)) ? 1 : 0;
 #else
     return uartc_port_tx_ready(&ser_port) ? 1 : 0;
 #endif
@@ -119,13 +123,16 @@ void tx_writec(unsigned char c)
     if (acc_plugged)
         uartc_port_tx_byte(&ser_port, c);
     restore_irq(oldlevel);
+#elif defined(HAVE_BT1035)
+    if (port_on)
+        uartc_port_tx_byte(&ser_port, c);
 #else
     uartc_port_tx_byte(&ser_port, c);
 #endif
 }
 
 #ifndef SERIAL_IAP
-void serial_setup(void)
+static void serial_open(void)
 {
     uartc_port_open(&ser_port);
 
@@ -144,11 +151,28 @@ void serial_setup(void)
     logf("[%lu] "MODEL_NAME" port %d ready!", USEC_TIMER, ser_port.id);
 }
 
+void serial_setup(void)
+{
+#ifndef HAVE_BT1035
+    serial_open();
+#endif
+}
+
 #ifdef HAVE_BT1035
 /* The module runs at a fixed 115200, so ignore iAP's bit rate setting. */
 void serial_bitrate(int rate)
 {
     (void)rate;
+}
+
+/* A closed port drives TX low, so it can't feed an unpowered module. */
+void bt_serial_power(bool on)
+{
+    if (on)
+        serial_open();
+    else
+        uartc_port_close(&ser_port);
+    port_on = on;
 }
 #endif
 

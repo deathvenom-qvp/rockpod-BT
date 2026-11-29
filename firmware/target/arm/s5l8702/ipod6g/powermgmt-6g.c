@@ -25,6 +25,9 @@
 #include "power.h"
 #include "audiohw.h"
 #include "adc-target.h"
+#ifdef HAVE_BT1035
+#include "bt1035.h"
+#endif
 
 unsigned short battery_level_disksafe = 3500;
 
@@ -57,9 +60,15 @@ void accessory_supply_set(bool enable)
     {
         /* Accessory voltage supply on */
         pmu_ldo_power_on(6);
+#ifdef HAVE_BT1035
+        bt_serial_power(true);
+#endif
     }
     else
     {
+#ifdef HAVE_BT1035
+        bt_serial_power(false);
+#endif
         /* Accessory voltage supply off */
         pmu_ldo_power_off(6);
     }

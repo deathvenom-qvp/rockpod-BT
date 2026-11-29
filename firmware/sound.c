@@ -240,6 +240,14 @@ static struct
 #define TONE_PRESCALER
 #endif
 
+#if defined(HAVE_BT1035) && defined(AUDIOHW_HAVE_LINEOUT) && \
+    !defined(AUDIOHW_HAVE_MONO_VOLUME)
+/* The line out feeds the Bluetooth module, and carries the volume unless
+ * the headphones take AT+ABSVOL. */
+#define BT_LINEOUT_VOLUME
+static bool lineout_follows_volume = true;
+#endif
+
 static void set_prescaled_volume(void)
 {
 #if defined(TONE_PRESCALER) || !defined(AUDIOHW_HAVE_MONO_VOLUME)
@@ -304,11 +312,27 @@ static void set_prescaled_volume(void)
     audiohw_set_volume(l, r);
 #endif /* AUDIOHW_HAVE_MONO_VOLUME */
 
-#if defined(AUDIOHW_HAVE_LINEOUT)
+#if defined(BT_LINEOUT_VOLUME)
+    if (lineout_follows_volume)
+        audiohw_set_lineout_volume(MIN(l, 0), MIN(r, 0));
+    else
+        audiohw_set_lineout_volume(0, 0);
+#elif defined(AUDIOHW_HAVE_LINEOUT)
     /* For now, lineout stays at unity */
     audiohw_set_lineout_volume(0, 0);
 #endif /* AUDIOHW_HAVE_LINEOUT */
 }
+
+#if defined(BT_LINEOUT_VOLUME)
+void sound_set_lineout_follows_volume(bool follow)
+{
+    if (follow == lineout_follows_volume)
+        return;
+    lineout_follows_volume = follow;
+    if (audio_is_initialized)
+        set_prescaled_volume();
+}
+#endif
 #endif /* AUDIOIHW_HAVE_CLIPPING */
 
 void sound_set_volume(int value)

@@ -16,7 +16,7 @@
 
 ## About This Fork: USB-C + Bluetooth for iPod Classic and iPod Video
 
-> **Status: early development.** Implemented so far, on the 6G/7G only: the dock serial shim at 115200 8N1 (`HAVE_BT1035` in `ipod6g.h`), the FSC-BT1035 AT command driver (`apps/bt1035.c`), click-wheel volume sent as `AT+ABSVOL`, and a bench-test screen at *System → Debug → Debug BT1035* (power state, version, address, name, A2DP/AVRCP state, codec, scan, paired list, connect, disconnect, forget, line-in select, reboot). The rest of this section is still planned. Everything else in this README describes upstream [Rockpod](https://github.com/nuxcodes/rockpod) and still applies.
+> **Status: early development, not yet run on hardware.** The firmware side builds for the 6G/7G only, and none of it has been tested against a real FSC-BT1035 yet. The 5G/5.5G serial shim and the user-facing Bluetooth menu are still planned. Everything after this section describes upstream [Rockpod](https://github.com/nuxcodes/rockpod) and still applies.
 
 This fork adds firmware support for a hardware mod. The mod replaces the iPod's 30-pin dock connector with a custom board that carries a USB-C port and a built-in Bluetooth audio transmitter.
 
@@ -26,9 +26,17 @@ This fork adds firmware support for a hardware mod. The mod replaces the iPod's 
 | ------------------------ | -------------- | --------------------------------------------------------------------- |
 | iPod Classic 7G          | `ipod6g`       | Primary development target                                            |
 | iPod Classic 6G / 6.5G   | `ipod6g`       | Same build and chips as 7G; board fit in thick/thin cases to confirm  |
-| iPod Video 5G / 5.5G     | `ipodvideo`    | Separate serial shim needed; plastic front allows better antenna range |
+| iPod Video 5G / 5.5G     | `ipodvideo`    | Serial shim not written yet; plastic front allows better antenna range |
 
 The board solders onto the original 30-pin pads. USB, power, audio and control all come from those pads, so there is no other soldering to the logic board. That keeps the install simple and reversible.
+
+### What works in the firmware today (6G/7G)
+
+- **Dock serial for the module.** `HAVE_BT1035` in [`ipod6g.h`](firmware/export/config/ipod6g.h) runs the dock UART at a fixed 115200 8N1 and hands every byte to the Bluetooth driver. Serial iAP accessories on the 30-pin no longer work in this build, and iAP output is never sent to the module. iAP over USB (MFi digital audio) is unaffected. *Settings → General Settings → System → Serial Bitrate* is hidden because it no longer does anything.
+- **Module power.** *Settings → General Settings → System → Accessory Power Supply* switches pad 18, which powers the module. While it is off, the dock UART is closed so the iPod's TX line sits low and cannot feed the unpowered module.
+- **Driver.** [`apps/bt1035.c`](apps/bt1035.c) sends Feasycom's AT commands and parses the replies and events. It selects the line input (`AT+AUXCFG=1`) every time headphones connect, because the module defaults to USB input.
+- **Volume.** When the headphones' AVRCP link comes up, the driver tries `AT+ABSVOL`, which sets the headphones' own volume (0–127, the whole Rockbox range). If the module answers OK, the click wheel drives the headphones and the iPod's line out stays at 0 dB. If it answers ERROR or not at all, or there is no AVRCP link, the line out carries the volume instead: it follows the Rockbox volume in 1 dB steps, capped at 0 dB so it can't clip the module's input. The line out stays in charge until the module has said OK, so a failed attempt can never make the audio jump louder. Each new link tries `AT+ABSVOL` again. Volume buttons on the headphones (`+CTVOLUP` / `+CTVOLDN`) move the Rockbox volume.
+- **Bench-test screen** at *System → Debug (Keep Out!) → Debug BT1035*. It shows power, firmware version, address, name, A2DP and AVRCP state, the connected device, codec, line-in gain and which path carries the volume (headphones or line out). It can scan, list paired devices, connect to one, reconnect the last one, disconnect, forget all, select line-in, step the line-in gain (`AT+MICGAIN=+/-`) and reboot the module.
 
 ### Hardware
 
@@ -41,45 +49,43 @@ The board solders onto the original 30-pin pads. USB, power, audio and control a
 | 2            | Audio ground         | Bluetooth module audio reference      |
 | 1, 15, 16, 29, 30 | Ground          | Board ground                          |
 
-- **Bluetooth module:** Feasycom FSC-BT1046 (Qualcomm QCC3056, 12.4 × 12.4 mm, aptX), small enough for a one-piece board. Fallback: FSC-BT1035 (same chip, 26.9 × 13 mm, needs a rigid-flex board). Both are A2DP Source modules controlled by AT commands over UART.
-- **Schematic and PCB (v0.1 draft):** [`hardware/pcb`](hardware/pcb) has a KiCad 8 project for EasyEDA Pro import: the full schematic and a placed, not yet routed, 2-layer L-shaped board with every part on top. Two footprints are placeholders until checked against the parts bought.
-- **Attach and audio design:** [`hardware/DESIGN.md`](hardware/DESIGN.md). The board solders onto the receptacle's pads: castellated edges on the two shield tabs, and a bottom-side pad row for the signals (only the pins we use), left partly exposed so a fine-tip iron can reflow it. Audio ground (pin 2) stays isolated from GND, and each audio channel runs as a pseudo-differential pair with an RF filter.
+- **Current design (v0.4):** two boards joined by an 8-way ribbon. A dock board solders to the iPod and carries the USB-C socket. A module board carries the Feasycom FSC-BT1035 (Qualcomm QCC3056, 26.9 × 13 mm, aptX) with its built-in antenna. Both are routed in the EasyEDA Pro project `rockpod-bt-board-v0.4`, and are made as one piece that snaps in two. v0.3 is the same layout with the smaller FSC-BT1046.
+- **Line input:** a divider cuts the iPod's line level to about a fifth (−14 dB) before the module. If Bluetooth audio is too quiet or distorts, adjust the module's gain with `AT+MICGAIN` before changing the resistors.
+- **Module commands:** AT commands over the serial pair, at 115200 8N1, each ending in CR LF, from Feasycom's [FSC-BT1035 programming guide](https://document.feasycom.com/docs/audio/BT1035_EN/latest/BT1035_programming_user_guide.html) and their [QCC module command set](https://document.feasycom.com/docs/audio/BTAUD_QCC_EN/latest/user-guide.html).
+- **In this repo:** [`hardware/pcb`](hardware/pcb) is the earlier one-piece v0.1 draft in KiCad (FSC-BT1046), [`hardware/BOM.csv`](hardware/BOM.csv) is its parts list, and [`hardware/DESIGN.md`](hardware/DESIGN.md) has the attach and audio design notes it was drawn from. The v0.4 boards and parts list live only in EasyEDA for now.
 - **30-pin reference CAD:** [`hardware/reference/ipod-30pin`](hardware/reference/ipod-30pin) has the receptacle's footprint and symbol for Eagle and KiCad, from SparkFun's library. Still to be checked against a real logic board.
-- **Parts list:** [`hardware/BOM.csv`](hardware/BOM.csv), in JLCPCB assembly format. Estimated parts cost is about $12 per board, almost all of it the Bluetooth module.
 - **USB-C:** 5.1 kΩ pull-downs on CC1/CC2 so USB-C chargers supply power. Data stays USB 2.0.
-- **Antenna:** on the 6G/7G, placed at the dock opening, the only gap in the metal case. On the 5G/5.5G, it can face the plastic front instead.
-- **No pairing button.** Pairing is done from the Rockbox menu.
-- **One PCB for all models** if measurements confirm the pads line up across the 5G, 6G and 7G. Third-party USB-C boards already fit gen 5–7, which suggests they do.
+- **No pairing button.** Pairing is done from the iPod. Until the Bluetooth menu exists, that means the bench-test screen.
 
 **To verify on real hardware:**
 - The current limit of the 3.3V accessory supply on each power chip.
 - That the pad positions match across generations.
 - How much room there is behind the connector in each case.
 
+### Bench checks for the firmware
+
+- Line-in is selected again on every A2DP connection. Check that this doesn't drop or restart the stream.
+- With the volume at the Rockbox default (−25 dB), check the Bluetooth level, then set `AT+MICGAIN` so loud tracks don't distort at 0 dB.
+- Connect headphones and read the *Volume* line on the bench-test screen. Feasycom's FSC-BT1035 guide doesn't list `AT+ABSVOL`, and says the module has no AVRCP controller role, so expect *line out (ABSVOL refused)*. If it says *headphones*, turn the click wheel and check the headphones really follow it. A module that answers OK but does nothing would leave the click wheel with no effect on Bluetooth volume.
+- Check which number the module reports while streaming. The FSC-BT1035 guide says `+A2DPSTAT=4` is streaming and `5` is paused, and the QCC guide has them the other way round.
+
 ### Planned firmware changes
 
-- **Bluetooth menu.** Replaces *System → Accessory Power Supply*. On/off reuses the existing `accessory_supply` setting, which switches pad 18 and powers the module: PMU LDO6 on the 6G/7G, the PCF50605 on the 5G/5.5G. The config name stays the same, so existing settings files keep working.
-- **Shared Bluetooth driver.** The driver and menus live in the app layer, so one implementation serves both targets.
-- **Per-target serial shims.** On both targets the dock UART is set up for iAP: it waits for an accessory and auto-detects the baud rate. A new build option will open the port at a fixed 115200 8N1 and send data to the Bluetooth driver instead. That means one shim in `serial-6g.c` (6G/7G) and one in `uart-pp.c` (5G/5.5G). iAP over USB (MFi digital audio) is unaffected.
-- **Pairing screens:**
-  - Scan for nearby devices, showing name and signal strength.
-  - Pair and connect.
-  - Manage paired devices (connect or forget).
-  - Show live connection status from the module's `+A2DPSTAT` events.
-- **Line out follows Bluetooth.** Line out is powered on automatically while Bluetooth is on.
-- **Volume from the click wheel.** The QCC transmitter AT command set has `AT+ABSVOL`, which sets the headphones' volume directly, so Rockbox can send its volume to the headphones on every model. The module also reports headphone volume buttons (`+CTVOLUP` / `+CTVOLDN`).
-- **Later:** use headphone buttons (AVRCP) to control Rockbox playback.
+- **Bluetooth menu.** Replaces *Settings → General Settings → System → Accessory Power Supply*. On/off reuses the existing `accessory_supply` setting, which switches pad 18 and powers the module: PMU LDO6 on the 6G/7G, the PCF50605 on the 5G/5.5G. The config name stays the same, so existing settings files keep working. It takes over the bench-test screen's scan, pair, connect and forget, and shows live connection status from the module's `+A2DPSTAT` events.
+- **5G/5.5G serial shim** in `uart-pp.c`, matching the 6G/7G one. The driver is already in the app layer, so it serves both targets.
+- **Line out follows Bluetooth.** Line out is powered on automatically while Bluetooth is on. Today it follows *Settings → General Settings → System → Line Out*, which must stay on.
+- **Later:** use headphone buttons (AVRCP play, pause, next, previous) to control Rockbox playback.
 
 ### Roadmap: hardware first
 
-The priority is one board that drops into every supported iPod. Firmware work starts once the hardware is proven.
+The priority is one board that drops into every supported iPod.
 
 1. **Measure.** Pad positions, and the room behind the connector, on a 5G, 6G and 7G logic board and case. Design to the tightest one, the thin 7G.
-2. **Confirm the module.** Check with Feasycom that the FSC-BT1046 uses the same QCC transmitter AT command set as the FSC-BT1035, and confirm JLCPCB stock.
-3. **Bench test.** Drive the module from a USB-to-serial adapter: scan, pair, connect, line-in audio and absolute volume.
+2. **Confirm the module.** Ask Feasycom whether the FSC-BT1035 firmware shipping now has `AT+ABSVOL`, `+CTVOLUP` and `+CTVOLDN`, whether SYS_CTRL may stay high, and which level on PIO44 marks a line input as present.
+3. **Bench test.** Drive the module from a USB-to-serial adapter: scan, pair, connect, line-in audio and volume.
 4. **Measure pad 18 under load.** On each iPod, check the 3.3V accessory supply holds up while the module pairs and streams.
 5. **Prototype the board** and test the fit, the USB-C charging and sync, and the antenna range inside each case.
-6. **Firmware.** Write the Bluetooth driver, the serial shims and the menus.
+6. **Firmware.** Run the bench checks above on the 6G/7G, then write the Bluetooth menu and the 5G/5.5G shim.
 
 ---
 
