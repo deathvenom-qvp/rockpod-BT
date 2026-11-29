@@ -17167,3 +17167,207 @@
     lcd_color: "Dynamic Colors"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_BLUETOOTH
+  desc: in settings menu, Bluetooth submenu and its power switch
+  user: core
+  <source>
+    *: none
+    bt1035: "Bluetooth"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Bluetooth"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Bluetooth"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_PAIR_NEW
+  desc: in Bluetooth menu, scans for headphones to pair
+  user: core
+  <source>
+    *: none
+    bt1035: "Pair New Device"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Pair New Device"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Pair New Device"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_PAIRED
+  desc: in Bluetooth menu, devices the module has paired with
+  user: core
+  <source>
+    *: none
+    bt1035: "Paired Devices"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Paired Devices"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Paired Devices"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_DISCONNECT
+  desc: in Bluetooth menu
+  user: core
+  <source>
+    *: none
+    bt1035: "Disconnect"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Disconnect"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Disconnect"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_FORGET_ALL
+  desc: in Bluetooth menu, clears the paired device list
+  user: core
+  <source>
+    *: none
+    bt1035: "Forget All Devices"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Forget All Devices"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Forget All Devices"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_FORGET
+  desc: in Bluetooth paired devices, %s is the device name
+  user: core
+  <source>
+    *: none
+    bt1035: "Forget %s?"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Forget %s?"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Forget device"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_NOT_CONNECTED
+  desc: in Bluetooth menu, status line
+  user: core
+  <source>
+    *: none
+    bt1035: "Not Connected"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Not Connected"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Not Connected"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_CONNECTING
+  desc: in Bluetooth menu, status line and splash
+  user: core
+  <source>
+    *: none
+    bt1035: "Connecting..."
+  </source>
+  <dest>
+    *: none
+    bt1035: "Connecting..."
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Connecting"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_CONNECTED
+  desc: in Bluetooth menu, status line, followed by the device name
+  user: core
+  <source>
+    *: none
+    bt1035: "Connected"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Connected"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Connected"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_CONNECT_FAILED
+  desc: splash after a Bluetooth connection fails
+  user: core
+  <source>
+    *: none
+    bt1035: "Could Not Connect"
+  </source>
+  <dest>
+    *: none
+    bt1035: "Could Not Connect"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Could Not Connect"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_SEARCHING
+  desc: in Bluetooth device list while the scan runs
+  user: core
+  <source>
+    *: none
+    bt1035: "Searching..."
+  </source>
+  <dest>
+    *: none
+    bt1035: "Searching..."
+  </dest>
+  <voice>
+    *: none
+    bt1035: "Searching"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BT_NO_DEVICES
+  desc: in Bluetooth device list when nothing was found
+  user: core
+  <source>
+    *: none
+    bt1035: "No Devices Found"
+  </source>
+  <dest>
+    *: none
+    bt1035: "No Devices Found"
+  </dest>
+  <voice>
+    *: none
+    bt1035: "No Devices Found"
+  </voice>
+</phrase>

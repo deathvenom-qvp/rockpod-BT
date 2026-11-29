@@ -8,6 +8,10 @@
 accessory_supply
 #endif
 
+#if defined(HAVE_BT1035)
+bt1035
+#endif
+
 #if defined(HAVE_AGC)
 agc
 #endif

@@ -55,6 +55,9 @@
 #ifdef IPOD_ACCESSORY_PROTOCOL
 #include "iap.h"
 #endif
+#ifdef HAVE_BT1035
+#include "bt1035.h"
+#endif
 #include "statusbar.h"
 #ifdef HAVE_TOUCHSCREEN
 #include "touchscreen.h"
@@ -1295,7 +1298,11 @@ const struct settings_list settings[] = {
            ID2P(LANG_SERIAL_BITRATE_9600),ID2P(LANG_SERIAL_BITRATE_19200),
            ID2P(LANG_SERIAL_BITRATE_38400),ID2P(LANG_SERIAL_BITRATE_57600)),
 #endif
-#ifdef HAVE_ACCESSORY_SUPPLY
+#if defined(HAVE_BT1035)
+    /* The module runs off the accessory supply; saved configs still apply. */
+    OFFON_SETTING(0, accessory_supply, LANG_BLUETOOTH,
+                  true, "accessory power supply", bt_power),
+#elif defined(HAVE_ACCESSORY_SUPPLY)
     OFFON_SETTING(0, accessory_supply, LANG_ACCESSORY_SUPPLY,
                   true, "accessory power supply", accessory_supply_set),
 #endif

@@ -353,7 +353,7 @@ MAKE_MENU(car_adapter_mode_menu, ID2P(LANG_CAR_ADAPTER_MODE), 0, Icon_NOICON,
 #if defined(IPOD_ACCESSORY_PROTOCOL) && !defined(HAVE_BT1035)
 MENUITEM_SETTING(serial_bitrate, &global_settings.serial_bitrate, NULL);
 #endif
-#ifdef HAVE_ACCESSORY_SUPPLY
+#if defined(HAVE_ACCESSORY_SUPPLY) && !defined(HAVE_BT1035)
 MENUITEM_SETTING(accessory_supply, &global_settings.accessory_supply, NULL);
 #endif
 #ifdef HAVE_LINEOUT_POWEROFF
@@ -438,7 +438,7 @@ MAKE_MENU(system_menu, ID2P(LANG_SYSTEM),
 #if defined(IPOD_ACCESSORY_PROTOCOL) && !defined(HAVE_BT1035)
             &serial_bitrate,
 #endif
-#ifdef HAVE_ACCESSORY_SUPPLY
+#if defined(HAVE_ACCESSORY_SUPPLY) && !defined(HAVE_BT1035)
             &accessory_supply,
 #endif
 #ifdef HAVE_LINEOUT_POWEROFF

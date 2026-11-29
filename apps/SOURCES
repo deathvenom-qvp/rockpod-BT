@@ -187,6 +187,7 @@ gui/iap_screen.c
 #endif
 #ifdef HAVE_BT1035
 bt1035.c
+menus/bluetooth_menu.c
 #endif
 #ifdef HAVE_TAGCACHE
 tagcache.c

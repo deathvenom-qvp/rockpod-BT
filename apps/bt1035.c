@@ -30,19 +30,11 @@
 #include "misc.h"
 #include "action.h"
 #include "list.h"
+#include "powermgmt.h"
 #include "bt1035.h"
 
 /* Command and event names are from Feasycom's BT1035 programming guide;
  * AT+ABSVOL, AT+MICGAIN=+/- and +CTVOLUP/DN are from their QCC command set. */
-
-#define BT_MAX_DEVS 8
-
-struct bt_dev
-{
-    char mac[13];
-    char name[32];
-    int rssi;
-};
 
 static struct
 {
@@ -62,6 +54,8 @@ static struct
     int pending;        /* commands still owed an OK or ERROR */
     long sent_tick;
     int ndevs;
+    bool devs_done;     /* +SCAN=E or +PLIST=E ended the list */
+    long devs_end;      /* or give up waiting for it then */
     struct bt_dev devs[BT_MAX_DEVS];
 } bt;
 
@@ -179,8 +173,13 @@ static void bt_parse(const char *line)
     {
         int state = atoi(p);
         /* The module defaults to USB input, so select line-in on connect. */
-        if (state == 3 && bt.a2dp < 3)
+        if (state >= BT_CONNECTED && bt.a2dp < BT_CONNECTED)
             bt_cmd("AT+AUXCFG=1");
+        if (state < BT_PAGING)
+        {
+            bt.peer[0] = '\0';
+            bt.codec = 0;
+        }
         bt.a2dp = state;
     }
     else if ((p = bt_arg(line, "+A2DPENC=")))
@@ -203,7 +202,9 @@ static void bt_parse(const char *line)
         q = bt_skip(p, 1);
         strlcpy(bt.peer, q ? q : p, sizeof(bt.peer));
     }
-    else if ((p = bt_arg(line, "+SCAN=")) && *p != 'E')
+    else if (!strcmp(line, "+SCAN=E") || !strcmp(line, "+PLIST=E"))
+        bt.devs_done = true;
+    else if ((p = bt_arg(line, "+SCAN=")))
     {
         /* index,type,MAC,RSSI,name length,name,class */
         const char *mac = bt_skip(p, 2);
@@ -213,7 +214,7 @@ static void bt_parse(const char *line)
         if (name)
             bt_add_dev(mac, name, atoi(len), atoi(rssi));
     }
-    else if ((p = bt_arg(line, "+PLIST=")) && *p != 'E')
+    else if ((p = bt_arg(line, "+PLIST=")))
     {
         /* index,MAC,name */
         const char *mac = bt_skip(p, 1);
@@ -277,21 +278,84 @@ void bt_set_volume(int volume)
     sound_set_lineout_follows_volume(!bt.absvol_ok);
 }
 
-/* Debug screen: read the module's state and drive it by hand. */
-
-static void bt_cmd_wait(const char *cmd)
+void bt_power(bool on)
 {
+    accessory_supply_set(on);
+    /* A module without power has no link, and boots afresh. */
+    if (!on)
+    {
+        memset(&bt, 0, sizeof(bt));
+        sound_set_lineout_follows_volume(true);
+    }
+}
+
+bool bt_send(const char *fmt, ...)
+{
+    char buf[48];
+    va_list ap;
     long end = current_tick + HZ/2;
 
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
     bt.result[0] = '\0';
-    if (!bt_cmd("%s", cmd))
-        return;
+    if (!bt_cmd("%s", buf))
+        return false;
     while (!bt.result[0] && TIME_BEFORE(current_tick, end))
     {
         sleep(1);
         bt_poll();
     }
+    /* Some commands answer late or not at all, so only ERROR fails. */
+    return strcmp(bt.result, "ERROR") != 0;
 }
+
+int bt_link(void)
+{
+    return bt.a2dp;
+}
+
+const char *bt_peer(void)
+{
+    return bt.peer;
+}
+
+const char *bt_codec(void)
+{
+    static const char * const names[] =
+    {
+        NULL, "SBC", "aptX", "aptX HD", "aptX LL", "aptX Adaptive",
+    };
+    return (bt.codec > 0 && bt.codec < (int)ARRAYLEN(names)) ?
+           names[bt.codec] : NULL;
+}
+
+void bt_list(bool paired)
+{
+    bt.ndevs = 0;
+    bt.devs_done = false;
+    bt.devs_end = current_tick + (paired ? 3 : 30) * HZ;
+    bt_send(paired ? "AT+PLIST" : "AT+SCAN=1");
+}
+
+int bt_list_get(const struct bt_dev **devs, bool *done)
+{
+    *devs = bt.devs;
+    *done = bt.devs_done || TIME_AFTER(current_tick, bt.devs_end);
+    return bt.ndevs;
+}
+
+bool bt_connect(const struct bt_dev *dev)
+{
+    if (!bt_send("AT+A2DPCONN=%s", dev->mac))
+        return false;
+    /* +A2DPDEV names the device too, if this module version sends it. */
+    strlcpy(bt.peer, dev->name[0] ? dev->name : dev->mac, sizeof(bt.peer));
+    return true;
+}
+
+/* Debug screen: read the module's state and drive it by hand. */
 
 static const char * const bt_info_cmds[] =
 {
@@ -327,18 +391,8 @@ static const char *bt_state(int s)
     return (s >= 0 && s < (int)ARRAYLEN(names)) ? names[s] : "?";
 }
 
-static const char *bt_codec(int c)
-{
-    static const char * const names[] =
-    {
-        "?", "SBC", "aptX", "aptX HD", "aptX LL", "aptX Adaptive",
-    };
-    return (c >= 0 && c < (int)ARRAYLEN(names)) ? names[c] : "?";
-}
-
 static void bt_dbg_select(int sel)
 {
-    char buf[32];
     int nact = ARRAYLEN(bt_actions);
 
     if (sel >= 0 && sel < nact)
@@ -346,23 +400,21 @@ static void bt_dbg_select(int sel)
         if (!bt_actions[sel].cmd)
         {
             for (int i = 0; i < (int)ARRAYLEN(bt_info_cmds); i++)
-                bt_cmd_wait(bt_info_cmds[i]);
+                bt_send("%s", bt_info_cmds[i]);
             return;
         }
         if (bt_actions[sel].lists_devs)
             bt.ndevs = 0;
-        bt_cmd_wait(bt_actions[sel].cmd);
+        bt_send("%s", bt_actions[sel].cmd);
     }
     else if (sel >= nact && sel - nact < bt.ndevs)
-    {
-        snprintf(buf, sizeof(buf), "AT+A2DPCONN=%s", bt.devs[sel - nact].mac);
-        bt_cmd_wait(buf);
-    }
+        bt_connect(&bt.devs[sel - nact]);
 }
 
 static int bt_dbg_cb(int action, struct gui_synclist *lists)
 {
     static int first_action;
+    const char *codec;
 
     if (action == ACTION_STD_OK)
     {
@@ -370,17 +422,18 @@ static int bt_dbg_cb(int action, struct gui_synclist *lists)
         action = ACTION_REDRAW;
     }
     bt_poll();
+    codec = bt_codec();
 
     simplelist_reset_lines();
     simplelist_addline("Power: %s", global_settings.accessory_supply ?
-                       "on" : "off (System > Accessory Power)");
+                       "on" : "off (Settings > Bluetooth)");
     simplelist_addline("Ver: %s", bt.ver);
     simplelist_addline("Addr: %s", bt.addr);
     simplelist_addline("Name: %s", bt.name);
     simplelist_addline("A2DP: %s  AVRCP: %s", bt_state(bt.a2dp),
                        bt_state(bt.avrcp));
     simplelist_addline("Peer: %s", bt.peer);
-    simplelist_addline("Codec: %s  Line-in gain: %d/15", bt_codec(bt.codec),
+    simplelist_addline("Codec: %s  Line-in gain: %d/15", codec ? codec : "?",
                        bt.micgain);
     if (bt.absvol_ok)
         simplelist_addline("Volume: headphones %d/127", bt.absvol);
