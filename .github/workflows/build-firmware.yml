@@ -3,6 +3,7 @@ name: Build firmware
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -52,3 +53,39 @@ jobs:
           path: |
             build/rockbox.zip
             build/rockbox-info.txt
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect zips
+        run: |
+          mkdir dist
+          cp artifacts/rockbox-ipod6g-*/rockbox.zip dist/rockbox-ipod6g.zip
+          cp artifacts/rockbox-ipodvideo-*/rockbox.zip dist/rockbox-ipodvideo-5g.zip
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+
+      - name: Publish rolling pre-release
+        if: github.ref == 'refs/heads/master'
+        run: |
+          gh release delete latest-master --yes --cleanup-tag || true
+          gh release create latest-master dist/* \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Latest master build (${GITHUB_SHA::7})" \
+            --notes "Automatic build of master at $GITHUB_SHA. Untested; replaced on every push. Extract the zip for your iPod to the root of the drive (Rockbox bootloader required)."
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" --generate-notes
