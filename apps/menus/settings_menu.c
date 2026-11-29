@@ -350,7 +350,7 @@ MENUITEM_SETTING(car_adapter_mode_delay, &global_settings.car_adapter_mode_delay
 MAKE_MENU(car_adapter_mode_menu, ID2P(LANG_CAR_ADAPTER_MODE), 0, Icon_NOICON,
            &car_adapter_mode, &car_adapter_mode_delay);
 #endif
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#if defined(IPOD_ACCESSORY_PROTOCOL) && !defined(HAVE_BT1035)
 MENUITEM_SETTING(serial_bitrate, &global_settings.serial_bitrate, NULL);
 #endif
 #ifdef HAVE_ACCESSORY_SUPPLY
@@ -435,7 +435,7 @@ MAKE_MENU(system_menu, ID2P(LANG_SYSTEM),
 #if CONFIG_CHARGING
             &car_adapter_mode_menu,
 #endif
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#if defined(IPOD_ACCESSORY_PROTOCOL) && !defined(HAVE_BT1035)
             &serial_bitrate,
 #endif
 #ifdef HAVE_ACCESSORY_SUPPLY

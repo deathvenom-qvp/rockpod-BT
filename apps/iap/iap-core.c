@@ -60,12 +60,18 @@
 /* Transport abstraction — defaults to serial UART, can be overridden for USB HID */
 static void iap_serial_tx(const unsigned char *buf, int len)
 {
+#ifdef HAVE_BT1035
+    /* The dock serial belongs to the Bluetooth module, so drop iAP output. */
+    (void)buf;
+    (void)len;
+#else
     int i;
     for (i = 0; i < len; i++)
     {
         while(!tx_rdy()) ;
         tx_writec(buf[i]);
     }
+#endif
 }
 
 void (*iap_transport_send)(const unsigned char *buf, int len) = iap_serial_tx;
