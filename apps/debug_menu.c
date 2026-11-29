@@ -144,6 +144,10 @@
 #include "iap.h"
 #endif
 
+#ifdef HAVE_BT1035
+#include "bt1035.h"
+#endif
+
 #ifdef HIBY_LINUX
 #include <sys/sysinfo.h>
 #endif
@@ -2950,6 +2954,9 @@ static const struct {
 #endif
 #if defined(IPOD_ACCESSORY_PROTOCOL)
         {"Debug IAP", dbg_iap },
+#endif
+#ifdef HAVE_BT1035
+        {"Debug BT1035", dbg_bt1035 },
 #endif
         {"Talk engine stats", dbg_talk },
 #if defined(HAVE_BOOTDATA) && !defined(SIMULATOR)

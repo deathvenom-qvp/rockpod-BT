@@ -1,0 +1,333 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "string-extra.h"
+#include "config.h"
+#include "system.h"
+#include "kernel.h"
+#include "button.h"
+#include "serial.h"
+#include "settings.h"
+#include "sound.h"
+#include "misc.h"
+#include "action.h"
+#include "list.h"
+#include "bt1035.h"
+
+/* Command and event names are from Feasycom's BT1035 programming guide;
+ * AT+ABSVOL is from their QCC transmitter command set. */
+
+#define BT_MAX_DEVS 8
+
+struct bt_dev
+{
+    char mac[13];
+    char name[32];
+    int rssi;
+};
+
+static struct
+{
+    char ver[40];
+    char addr[13];
+    char name[32];
+    char peer[32];
+    char result[8];
+    int a2dp;
+    int avrcp;
+    int codec;
+    int absvol;
+    int ndevs;
+    struct bt_dev devs[BT_MAX_DEVS];
+} bt;
+
+static unsigned char rx_buf[512];
+static volatile unsigned int rx_wr, rx_rd;
+
+void bt_getc(unsigned char c)
+{
+    static long last_post;
+    bool was_empty = rx_wr == rx_rd;
+
+    if (rx_wr - rx_rd >= sizeof(rx_buf))
+        return;
+    rx_buf[rx_wr++ % sizeof(rx_buf)] = c;
+
+    /* Post again now and then, in case a screen dropped the last event. */
+    if (was_empty || (c == '\n' && TIME_AFTER(current_tick, last_post + HZ/2)))
+    {
+        last_post = current_tick;
+        button_queue_post(SYS_BT_RX, 0);
+    }
+}
+
+static bool bt_cmd(const char *fmt, ...)
+{
+    char buf[48];
+    va_list ap;
+
+    /* The module is powered from the accessory supply on pad 18. */
+    if (!global_settings.accessory_supply)
+        return false;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    serial_tx((const unsigned char *)buf);
+    serial_tx((const unsigned char *)"\n");
+    return true;
+}
+
+static const char *bt_arg(const char *line, const char *key)
+{
+    size_t n = strlen(key);
+    return strncmp(line, key, n) ? NULL : line + n;
+}
+
+static const char *bt_skip(const char *s, int fields)
+{
+    while (s && fields--)
+    {
+        s = strchr(s, ',');
+        if (s)
+            s++;
+    }
+    return s;
+}
+
+static void bt_add_dev(const char *mac, const char *name, int len, int rssi)
+{
+    struct bt_dev *d;
+
+    if (!mac || bt.ndevs >= BT_MAX_DEVS)
+        return;
+    if (len < 0 || len >= (int)sizeof(d->name))
+        len = sizeof(d->name) - 1;
+    d = &bt.devs[bt.ndevs++];
+    strlcpy(d->mac, mac, sizeof(d->mac));
+    strlcpy(d->name, name, len + 1);
+    d->rssi = rssi;
+}
+
+static void bt_parse(const char *line)
+{
+    const char *p, *q;
+
+    if ((p = bt_arg(line, "+VER=")))
+        strlcpy(bt.ver, p, sizeof(bt.ver));
+    else if ((p = bt_arg(line, "+ADDR=")))
+        strlcpy(bt.addr, p, sizeof(bt.addr));
+    else if ((p = bt_arg(line, "+NAME=")))
+        strlcpy(bt.name, p, sizeof(bt.name));
+    else if ((p = bt_arg(line, "+A2DPSTAT=")))
+        bt.a2dp = atoi(p);
+    else if ((p = bt_arg(line, "+A2DPENC=")))
+        bt.codec = atoi(p);
+    else if ((p = bt_arg(line, "+AVRCPSTAT=")))
+    {
+        bt.avrcp = atoi(p);
+        if (bt.avrcp == 3)
+            setvol(); /* push the click wheel volume to the headphones */
+    }
+    else if ((p = bt_arg(line, "+A2DPDEV=")))
+    {
+        q = bt_skip(p, 1);
+        strlcpy(bt.peer, q ? q : p, sizeof(bt.peer));
+    }
+    else if ((p = bt_arg(line, "+SCAN=")) && *p != 'E')
+    {
+        /* index,type,MAC,RSSI,name length,name,class */
+        const char *mac = bt_skip(p, 2);
+        const char *rssi = bt_skip(mac, 1);
+        const char *len = bt_skip(rssi, 1);
+        const char *name = bt_skip(len, 1);
+        if (name)
+            bt_add_dev(mac, name, atoi(len), atoi(rssi));
+    }
+    else if ((p = bt_arg(line, "+PLIST=")) && *p != 'E')
+    {
+        /* index,MAC,name */
+        const char *mac = bt_skip(p, 1);
+        const char *name = bt_skip(mac, 1);
+        bt_add_dev(mac, name ? name : "", name ? (int)strlen(name) : 0, 0);
+    }
+    else if (!strcmp(line, "OK") || !strcmp(line, "ERROR"))
+        strlcpy(bt.result, line, sizeof(bt.result));
+}
+
+void bt_poll(void)
+{
+    static char line[96];
+    static int len;
+
+    while (rx_rd != rx_wr)
+    {
+        char c = rx_buf[rx_rd++ % sizeof(rx_buf)];
+
+        if (c == '\r' || c == '\n')
+        {
+            line[len] = '\0';
+            if (len)
+                bt_parse(line);
+            len = 0;
+        }
+        else if (len < (int)sizeof(line) - 1)
+            line[len++] = c;
+    }
+}
+
+void bt_set_volume(int volume)
+{
+    const int min = sound_min(SOUND_VOLUME);
+    const int max = sound_max(SOUND_VOLUME);
+
+    bt.absvol = (volume - min) * 127 / (max - min);
+    if (bt.avrcp == 3)
+        bt_cmd("AT+ABSVOL=%d", bt.absvol);
+}
+
+/* Debug screen: read the module's state and drive it by hand. */
+
+static void bt_cmd_wait(const char *cmd)
+{
+    long end = current_tick + HZ/2;
+
+    bt.result[0] = '\0';
+    if (!bt_cmd("%s", cmd))
+        return;
+    while (!bt.result[0] && TIME_BEFORE(current_tick, end))
+    {
+        sleep(1);
+        bt_poll();
+    }
+}
+
+static const char * const bt_info_cmds[] =
+{
+    "AT+VER", "AT+ADDR", "AT+NAME", "AT+A2DPSTAT", "AT+AVRCPSTAT",
+    "AT+A2DPENC",
+};
+
+static const struct
+{
+    const char *label;
+    const char *cmd;
+    bool lists_devs;
+} bt_actions[] =
+{
+    { "Refresh info",   NULL,          false },
+    { "Scan",           "AT+SCAN=1",   true  },
+    { "Paired devices", "AT+PLIST",    true  },
+    { "Reconnect last", "AT+A2DPCONN", false },
+    { "Disconnect",     "AT+DSCA",     false },
+    { "Forget all",     "AT+PLIST=0",  false },
+    { "Input: line-in", "AT+AUXCFG=1", false },
+    { "Reboot module",  "AT+REBOOT",   false },
+};
+
+static const char *bt_state(int s)
+{
+    static const char * const names[] =
+    {
+        "n/a", "standby", "connecting", "connected", "streaming", "paused",
+    };
+    return (s >= 0 && s < (int)ARRAYLEN(names)) ? names[s] : "?";
+}
+
+static const char *bt_codec(int c)
+{
+    static const char * const names[] =
+    {
+        "?", "SBC", "aptX", "aptX HD", "aptX LL", "aptX Adaptive",
+    };
+    return (c >= 0 && c < (int)ARRAYLEN(names)) ? names[c] : "?";
+}
+
+static void bt_dbg_select(int sel)
+{
+    char buf[32];
+    int nact = ARRAYLEN(bt_actions);
+
+    if (sel >= 0 && sel < nact)
+    {
+        if (!bt_actions[sel].cmd)
+        {
+            for (int i = 0; i < (int)ARRAYLEN(bt_info_cmds); i++)
+                bt_cmd_wait(bt_info_cmds[i]);
+            return;
+        }
+        if (bt_actions[sel].lists_devs)
+            bt.ndevs = 0;
+        bt_cmd_wait(bt_actions[sel].cmd);
+    }
+    else if (sel >= nact && sel - nact < bt.ndevs)
+    {
+        snprintf(buf, sizeof(buf), "AT+A2DPCONN=%s", bt.devs[sel - nact].mac);
+        bt_cmd_wait(buf);
+    }
+}
+
+static int bt_dbg_cb(int action, struct gui_synclist *lists)
+{
+    static int first_action;
+
+    if (action == ACTION_STD_OK)
+    {
+        bt_dbg_select(gui_synclist_get_sel_pos(lists) - first_action);
+        action = ACTION_REDRAW;
+    }
+    bt_poll();
+
+    simplelist_reset_lines();
+    simplelist_addline("Power: %s", global_settings.accessory_supply ?
+                       "on" : "off (System > Accessory Power)");
+    simplelist_addline("Ver: %s", bt.ver);
+    simplelist_addline("Addr: %s", bt.addr);
+    simplelist_addline("Name: %s", bt.name);
+    simplelist_addline("A2DP: %s  AVRCP: %s", bt_state(bt.a2dp),
+                       bt_state(bt.avrcp));
+    simplelist_addline("Peer: %s", bt.peer);
+    simplelist_addline("Codec: %s  Vol: %d/127", bt_codec(bt.codec),
+                       bt.absvol);
+    simplelist_addline("Last reply: %s", bt.result);
+
+    first_action = simplelist_get_line_count();
+    for (int i = 0; i < (int)ARRAYLEN(bt_actions); i++)
+        simplelist_addline("> %s", bt_actions[i].label);
+    for (int i = 0; i < bt.ndevs; i++)
+        simplelist_addline("> Connect %s %d", bt.devs[i].name[0] ?
+                           bt.devs[i].name : bt.devs[i].mac, bt.devs[i].rssi);
+
+    if (action == ACTION_NONE)
+        action = ACTION_REDRAW;
+    return action;
+}
+
+bool dbg_bt1035(void)
+{
+    struct simplelist_info info;
+
+    simplelist_info_init(&info, "BT1035", 0, NULL);
+    info.scroll_all = true;
+    info.timeout = HZ/10;
+    info.action_callback = bt_dbg_cb;
+    return simplelist_show_list(&info);
+}

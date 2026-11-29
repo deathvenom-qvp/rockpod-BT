@@ -46,10 +46,30 @@
 #define BRDATA_115200       (6 | (0xffffff << 8))   /* 114286 */
 
 
+/* With HAVE_BT1035 the dock port serves the module, and iAP stays on USB. */
+#if defined(IPOD_ACCESSORY_PROTOCOL) && !defined(HAVE_BT1035)
+#define SERIAL_IAP
+#endif
+
 extern const struct uartc s5l8702_uartc;
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#ifdef SERIAL_IAP
 static void iap_rx_isr(int, char*, char*, uint32_t);
 static volatile bool acc_plugged;
+#endif
+
+#ifdef HAVE_BT1035
+#include "bt1035.h"
+
+static void bt_rx_isr(int len, char *data, char *err, uint32_t abr_cnt)
+{
+    (void)abr_cnt;
+    while (len--)
+    {
+        if (!*err++)
+            bt_getc(*data);
+        data++;
+    }
+}
 #endif
 
 struct uartc_port ser_port IDATA_ATTR =
@@ -65,8 +85,10 @@ struct uartc_port ser_port IDATA_ATTR =
     .clkhz = IPOD6G_UART_CLK_HZ,
 
     /* interrupt callbacks */
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#ifdef SERIAL_IAP
     .rx_cb = iap_rx_isr,
+#elif defined(HAVE_BT1035)
+    .rx_cb = bt_rx_isr,
 #else
     .rx_cb = NULL,
 #endif
@@ -78,7 +100,7 @@ struct uartc_port ser_port IDATA_ATTR =
  */
 int tx_rdy(void)
 {
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#ifdef SERIAL_IAP
     int oldlevel = disable_irq_save();
     bool ready = !acc_plugged || uartc_port_tx_ready(&ser_port);
 
@@ -91,7 +113,7 @@ int tx_rdy(void)
 
 void tx_writec(unsigned char c)
 {
-#ifdef IPOD_ACCESSORY_PROTOCOL
+#ifdef SERIAL_IAP
     int oldlevel = disable_irq_save();
 
     if (acc_plugged)
@@ -102,7 +124,7 @@ void tx_writec(unsigned char c)
 #endif
 }
 
-#ifndef IPOD_ACCESSORY_PROTOCOL
+#ifndef SERIAL_IAP
 void serial_setup(void)
 {
     uartc_port_open(&ser_port);
@@ -115,12 +137,23 @@ void serial_setup(void)
 
     /* enable Tx interrupt request or POLLING mode */
     uartc_port_set_tx_mode(&ser_port, UCON_MODE_INTREQ);
+#ifdef HAVE_BT1035
+    uartc_port_set_rx_mode(&ser_port, UCON_MODE_INTREQ);
+#endif
 
     logf("[%lu] "MODEL_NAME" port %d ready!", USEC_TIMER, ser_port.id);
 }
 
+#ifdef HAVE_BT1035
+/* The module runs at a fixed 115200, so ignore iAP's bit rate setting. */
+void serial_bitrate(int rate)
+{
+    (void)rate;
+}
+#endif
 
-#else /* IPOD_ACCESSORY_PROTOCOL */
+
+#else /* SERIAL_IAP */
 #include "kernel.h"
 #include "pmu-target.h"
 #include "iap.h"
@@ -281,4 +314,4 @@ static void iap_rx_isr(int len, char *data, char *err, uint32_t abr_cnt)
         }
     }
 }
-#endif /* IPOD_ACCESSORY_PROTOCOL */
+#endif /* SERIAL_IAP */

@@ -16,7 +16,7 @@
 
 ## About This Fork: USB-C + Bluetooth for iPod Classic and iPod Video
 
-> **Status: planning / early development.** Nothing below is implemented yet. Everything else in this README describes upstream [Rockpod](https://github.com/nuxcodes/rockpod) and still applies.
+> **Status: early development.** Implemented so far, on the 6G/7G only: the dock serial shim at 115200 8N1 (`HAVE_BT1035` in `ipod6g.h`), the FSC-BT1035 AT command driver (`apps/bt1035.c`), click-wheel volume sent as `AT+ABSVOL`, and a bench-test screen at *System → Debug → Debug BT1035* (power state, version, address, name, A2DP/AVRCP state, codec, scan, paired list, connect, disconnect, forget, line-in select, reboot). The rest of this section is still planned. Everything else in this README describes upstream [Rockpod](https://github.com/nuxcodes/rockpod) and still applies.
 
 This fork adds firmware support for a hardware mod. The mod replaces the iPod's 30-pin dock connector with a custom board that carries a USB-C port and a built-in Bluetooth audio transmitter.
 
