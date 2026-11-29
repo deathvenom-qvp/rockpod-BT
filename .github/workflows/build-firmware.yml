@@ -1,0 +1,54 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ipod6g, ipodvideo]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y texinfo flex bison libtool libtool-bin autoconf automake patch zip
+
+      # Rockbox's recommended arm-elf-eabi gcc 9.5.0, built once and cached.
+      - name: Cache ARM toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/rbdev
+          key: rbdev-arm-${{ runner.os }}-${{ hashFiles('tools/rockboxdev.sh', 'tools/toolchain-patches/**') }}
+
+      - name: Build ARM toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          RBDEV_PREFIX=$HOME/rbdev RBDEV_TARGET=a \
+          RBDEV_DOWNLOAD=$RUNNER_TEMP/rbdev-dl RBDEV_BUILD=$RUNNER_TEMP/rbdev-build \
+          MAKEFLAGS=-j$(nproc) ./tools/rockboxdev.sh
+          test -x $HOME/rbdev/bin/arm-elf-eabi-gcc
+
+      - name: Build firmware
+        run: |
+          export PATH=$HOME/rbdev/bin:$PATH
+          mkdir build && cd build
+          ../tools/configure --target=${{ matrix.target }} --type=n
+          make -j$(nproc)
+          make zip
+          cat rockbox-info.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rockbox-${{ matrix.target }}-${{ github.sha }}
+          path: |
+            build/rockbox.zip
+            build/rockbox-info.txt
