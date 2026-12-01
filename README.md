@@ -1,4 +1,4 @@
-<a href="https://www.buymeacoffee.com/deathvenom_qvp"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
+**Support this Bluetooth fork:** <a href="https://www.buymeacoffee.com/deathvenom_qvp"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
 
 <p align="center">
   <img src="screenshots/hero-image.jpeg" alt="Rockpod Hero Image" width="600">
@@ -398,6 +398,8 @@ Built on the work of the [Rockbox](https://www.rockbox.org/) project and its con
 
 - **Themes:** adwaitapod_dark_simplified and Themify 2 by [Dook](https://github.com/D0-0K) (CC-BY-SA)
 - **MFi reference:** [ipod-gadget](https://github.com/oandrew/ipod-gadget) descriptor layout, [rockbox-mojyack](https://github.com/mojyack/rockbox) iPod 5G iAP implementation, Apple MFi Accessory Firmware Specification
+- **This fork:** based on [Rockpod](https://github.com/nuxcodes/rockpod) by [nuxcodes](https://github.com/nuxcodes). Everything except the USB-C + Bluetooth mod support is their work.
+- **Bluetooth module:** AT command set from Feasycom's FSC-BT1035 programming guide.
 
 ## License
 
