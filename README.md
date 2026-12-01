@@ -1,3 +1,5 @@
+<a href="https://www.buymeacoffee.com/deathvenom_qvp"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
+
 <p align="center">
   <img src="screenshots/hero-image.jpeg" alt="Rockpod Hero Image" width="600">
   <h1 align="center">Rockpod</h1>
